@@ -1,8 +1,13 @@
 import React, { useState, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
 import { Analytics } from '@vercel/analytics/react';
 import { supabase, ensureUserProfile, type Profile } from './supabase';
 import { Login } from './components/Login';
 import { Dashboard } from './components/Dashboard';
+
+const isNativePlatform = Capacitor.isNativePlatform();
 
 function App() {
   const [session, setSession] = useState<any>(null);
@@ -31,8 +36,41 @@ function App() {
       }
     });
 
+    // 3. Handle OAuth deep-link callbacks in native Capacitor apps
+    const urlListenerPromise = isNativePlatform
+      ? CapApp.addListener('appUrlOpen', async ({ url }) => {
+          if (!url.startsWith('com.loanmanager.app://auth/callback')) return;
+
+          await Browser.close().catch(() => {});
+
+          try {
+            const parsedUrl = new URL(url);
+            const code = parsedUrl.searchParams.get('code');
+
+            if (code) {
+              await supabase.auth.exchangeCodeForSession(code);
+              return;
+            }
+
+            const hashParams = new URLSearchParams(parsedUrl.hash.replace(/^#/, ''));
+            const accessToken = hashParams.get('access_token');
+            const refreshToken = hashParams.get('refresh_token');
+
+            if (accessToken && refreshToken) {
+              await supabase.auth.setSession({
+                access_token: accessToken,
+                refresh_token: refreshToken,
+              });
+            }
+          } catch (err) {
+            console.error('Error handling OAuth deep link:', err);
+          }
+        })
+      : null;
+
     return () => {
       subscription.unsubscribe();
+      urlListenerPromise?.then((listener) => listener.remove());
     };
   }, []);
 

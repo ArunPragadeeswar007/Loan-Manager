@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Browser } from '@capacitor/browser';
 import { supabase } from '../supabase';
 import { ShieldCheck, Activity, Sparkles } from 'lucide-react';
+
+const NATIVE_OAUTH_REDIRECT_URL = 'com.loanmanager.app://auth/callback';
 
 export function Login() {
   const [loading, setLoading] = useState(false);
@@ -10,17 +14,24 @@ export function Login() {
     try {
       setLoading(true);
       setError(null);
-      
-      const redirectUrl = window.location.origin;
-      
-      const { error: authError } = await supabase.auth.signInWithOAuth({
+
+      const isNative = Capacitor.isNativePlatform();
+      const redirectUrl = isNative ? NATIVE_OAUTH_REDIRECT_URL : window.location.origin;
+
+      const { data, error: authError } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
           redirectTo: redirectUrl,
+          skipBrowserRedirect: isNative,
         },
       });
 
       if (authError) throw authError;
+
+      if (isNative && data?.url) {
+        await Browser.open({ url: data.url });
+        setLoading(false);
+      }
     } catch (err: any) {
       setError(err.message || 'An error occurred during Google sign in.');
       setLoading(false);
