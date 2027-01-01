@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { supabase } from '../supabase';
-import { ShieldCheck, Activity, Sparkles } from 'lucide-react';
+import { ShieldCheck, Sparkles } from 'lucide-react';
 
 export function Login() {
   const [loading, setLoading] = useState(false);
@@ -40,8 +40,8 @@ export function Login() {
         {/* Left Side: App Pitch / Info Panel */}
         <div style={styles.infoPanel} className="login-info-panel animate-slide-up">
           <div style={styles.logoBadge} className="login-logo-badge">
-            <Activity size={18} color="#6366f1" />
-            <span>LOAN MANAGER PRO</span>
+            <img src="/logo.jpg" alt="Loan Manager 360" style={{ width: '24px', height: '24px', borderRadius: '6px', objectFit: 'cover' }} />
+            <span>LOAN MANAGER 360</span>
           </div>
 
           <h2 style={styles.infoTitle} className="login-info-title">

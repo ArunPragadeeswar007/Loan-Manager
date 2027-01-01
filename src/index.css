@@ -337,6 +337,50 @@ h1, h2, h3, h4, h5, h6 {
   to { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes widgetReveal {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes backdropFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(24px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.animate-widget {
+  animation: widgetReveal 0.48s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-backdrop {
+  animation: backdropFadeIn 0.22s ease-out both;
+}
+
+.animate-toast {
+  animation: toastSlideIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 /* Typography Gradient utility */
 .text-gradient-primary {
   background: var(--primary-gradient);
@@ -354,4 +398,65 @@ h1, h2, h3, h4, h5, h6 {
   background: var(--accent-gradient);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
+}
+
+.welcome-hero-banner {
+  background: linear-gradient(180deg, #0d0620 0%, #170b38 100%) !important;
+  background-color: #0d0620 !important;
+}
+
+/* Deep Dark Theme Support for Cards, Drawers, Inputs, and Tables */
+html[data-theme="dark"] body {
+  background-color: #0b0f19;
+  color: #f1f5f9;
+}
+
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  color-scheme: dark;
+}
+
+html[data-theme="dark"] select option {
+  background-color: #131826;
+  color: #f1f5f9;
+}
+
+html[data-theme="dark"] .chakra-input,
+html[data-theme="dark"] .chakra-select__field {
+  background-color: #1a2033 !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-theme="dark"] .chakra-input::placeholder {
+  color: #64748b !important;
+}
+
+html[data-theme="dark"] table,
+html[data-theme="dark"] thead,
+html[data-theme="dark"] tbody,
+html[data-theme="dark"] tr,
+html[data-theme="dark"] th,
+html[data-theme="dark"] td,
+html[data-theme="dark"] .chakra-table__root,
+html[data-theme="dark"] .chakra-table__header,
+html[data-theme="dark"] .chakra-table__body,
+html[data-theme="dark"] .chakra-table__row,
+html[data-theme="dark"] .chakra-table__columnHeader,
+html[data-theme="dark"] .chakra-table__cell {
+  background-color: transparent !important;
+}
+
+html[data-theme="dark"] table th {
+  color: #94a3b8 !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+html[data-theme="dark"] table td {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html[data-theme="dark"] table tbody tr {
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
 }

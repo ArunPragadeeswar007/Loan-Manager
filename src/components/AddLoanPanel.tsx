@@ -100,15 +100,25 @@ const numberToWordsIndian = (numStr: string): string => {
   return result.trim() ? `${result.trim()} Rupees Only` : '';
 };
 
+// Helper: Generate a GUID-like Loan Number with #LN prefix
+const generateLoanNumber = (): string => {
+  const raw =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()
+      : Math.random().toString(16).slice(2, 10).toUpperCase();
+  return `#LN-${raw}`;
+};
+
 interface AddLoanPanelProps {
   isOpen: boolean;
   onClose: () => void;
   customerId: string; // The logged in user profile ID
+  isDark?: boolean;
   onLoanAdded: (loan: Loan) => void;
   loan?: Loan | null;
 }
 
-export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }: AddLoanPanelProps) {
+export function AddLoanPanel({ isOpen, onClose, customerId, isDark = false, onLoanAdded, loan }: AddLoanPanelProps) {
   const [loanNumber, setLoanNumber] = useState('');
   const [loanType, setLoanType] = useState('Home');
   const [loanAmount, setLoanAmount] = useState('');
@@ -134,7 +144,7 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
       setRoi(loan.roi.toString());
       setStatus(loan.status);
     } else {
-      setLoanNumber('');
+      setLoanNumber(generateLoanNumber());
       setLoanType('Home');
       setLoanAmount('');
       setTenure('');
@@ -150,7 +160,6 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
     e.preventDefault();
     
     // Validations
-    if (!loanNumber.trim()) return setError('Loan Number is required.');
     if (!loanAmount || Number(loanAmount) <= 0) return setError('Loan Amount must be greater than 0.');
     if (!tenure || Number(tenure) <= 0) return setError('Tenure must be greater than 0 months.');
     if (!startDate) return setError('Installment Start Date is required.');
@@ -162,14 +171,14 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
 
       const loanData = {
         customer_id: customerId,
-        loan_number: loanNumber.trim(),
+        loan_number: loan ? loan.loan_number : (loanNumber || generateLoanNumber()),
         loan_type: loanType,
         loan_amount: Number(loanAmount),
         tenure: Math.round(Number(tenure)),
         installment_start_date: startDate,
         interest_type: interestType,
         roi: Number(roi),
-        status: status
+        status: loan ? status : 'Active' as const
       };
 
       let savedLoan: Loan;
@@ -198,6 +207,7 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
     <>
       {/* Backdrop */}
       <Box 
+        className="animate-backdrop"
         position="fixed"
         top={0}
         left={0}
@@ -207,7 +217,6 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
         backdropFilter="blur(4px)"
         zIndex={999}
         onClick={onClose}
-        transition="opacity 0.2s"
       />
 
       {/* Slide-out Panel */}
@@ -215,9 +224,11 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
         position="fixed"
         top={0}
         right={0}
-        height="100vh"
+        bottom={0}
+        maxH="100dvh"
         width={{ base: "100%", md: "460px" }}
-        bg="white"
+        bg={isDark ? "#131826" : "white"}
+        color={isDark ? "gray.100" : "gray.800"}
         boxShadow="2xl"
         zIndex={1000}
         display="flex"
@@ -241,13 +252,13 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
           align="center" 
           p={{ base: 4, sm: 6 }} 
           borderBottom="1px solid" 
-          borderColor="gray.150"
+          borderColor={isDark ? "rgba(255, 255, 255, 0.1)" : "gray.200"}
         >
           <Box>
-            <Heading size="md" fontWeight="extrabold" color="gray.950" fontSize="xl" mb={1}>
+            <Heading size="md" fontWeight="extrabold" color={isDark ? "white" : "gray.950"} fontSize="xl" mb={1}>
               {loan ? 'Edit Loan Agreement' : 'Add New Loan'}
             </Heading>
-            <Text fontSize="xs" color="gray.500">
+            <Text fontSize="xs" color={isDark ? "gray.400" : "gray.500"}>
               {loan ? 'Modify existing loan parameters and payment progress.' : 'Create a new loan entry in your tracker portfolio.'}
             </Text>
           </Box>
@@ -258,8 +269,8 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
             p={0} 
             minW="36px" 
             h="36px" 
-            color="gray.500"
-            _hover={{ bg: "gray.100", color: "gray.900" }}
+            color={isDark ? "gray.400" : "gray.500"}
+            _hover={{ bg: isDark ? "whiteAlpha.100" : "gray.100", color: isDark ? "white" : "gray.900" }}
           >
             <X size={18} />
           </Button>
@@ -298,32 +309,34 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
               </Flex>
             )}
 
-              <VStack align="stretch" gap={5}>
+            <VStack align="stretch" gap={5}>
               
-              {/* Loan Number */}
-              <Box>
-                <HStack mb={2} color="gray.600" fontSize="xs" fontWeight="bold" gap={2}>
-                  <Hash size={14} color="#8b5cf6" />
-                  <Text>LOAN NUMBER</Text>
-                </HStack>
-                <Input
-                  type="text"
-                  value={loanNumber}
-                  onChange={(e) => setLoanNumber(e.target.value)}
-                  placeholder="e.g. LN-89754"
-                  bg="gray.50"
-                  borderColor="gray.250"
-                  color="gray.850"
-                  h="48px"
-                  px={4}
-                  _focus={{ borderColor: "indigo.500", bg: "white" }}
-                  required
-                />
-              </Box>
+              {/* Loan Number (Read-only when updating; auto-generated on create) */}
+              {loan && (
+                <Box>
+                  <HStack mb={2} color={isDark ? "gray.300" : "gray.600"} fontSize="xs" fontWeight="bold" gap={2}>
+                    <Hash size={14} color="#8b5cf6" />
+                    <Text>LOAN ID (READ ONLY)</Text>
+                  </HStack>
+                  <Input
+                    type="text"
+                    value={loanNumber}
+                    readOnly
+                    disabled
+                    bg={isDark ? "#1a2033" : "gray.100"}
+                    borderColor={isDark ? "rgba(255, 255, 255, 0.1)" : "gray.200"}
+                    color={isDark ? "gray.400" : "gray.600"}
+                    h="48px"
+                    px={4}
+                    opacity={0.85}
+                    cursor="not-allowed"
+                  />
+                </Box>
+              )}
 
               {/* Loan Type */}
               <Box>
-                <HStack mb={2} color="gray.600" fontSize="xs" fontWeight="bold" gap={2}>
+                <HStack mb={2} color={isDark ? "gray.300" : "gray.600"} fontSize="xs" fontWeight="bold" gap={2}>
                   <Tag size={14} color="#4f46e5" />
                   <Text>LOAN TYPE</Text>
                 </HStack>
@@ -331,16 +344,16 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
                   <NativeSelectField
                     value={loanType}
                     onChange={(e: any) => setLoanType(e.target.value)}
-                    bg="gray.50"
+                    bg={isDark ? "#1a2033" : "gray.50"}
                     border="1px solid"
-                    borderColor="gray.250"
-                    color="gray.850"
+                    borderColor={isDark ? "rgba(255, 255, 255, 0.14)" : "gray.200"}
+                    color={isDark ? "gray.100" : "gray.800"}
                     borderRadius="md"
                     px={4}
                     h="48px"
                     fontSize="sm"
                     outline="none"
-                    _focus={{ borderColor: "indigo.500", bg: "white" }}
+                    _focus={{ borderColor: "#6366f1", bg: isDark ? "#1e253b" : "white" }}
                   >
                     <option value="Home">Home Loan</option>
                     <option value="Car">Car Loan</option>
@@ -355,7 +368,7 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
 
               {/* Loan Amount */}
               <Box>
-                <HStack mb={2} color="gray.600" fontSize="xs" fontWeight="bold" gap={2}>
+                <HStack mb={2} color={isDark ? "gray.300" : "gray.600"} fontSize="xs" fontWeight="bold" gap={2}>
                   <IndianRupee size={14} color="#059669" />
                   <Text>LOAN AMOUNT (INR)</Text>
                 </HStack>
@@ -364,17 +377,17 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
                   value={loanAmount}
                   onChange={(e) => setLoanAmount(e.target.value)}
                   placeholder="e.g. 50000"
-                  bg="gray.50"
-                  borderColor="gray.250"
-                  color="gray.850"
+                  bg={isDark ? "#1a2033" : "gray.50"}
+                  borderColor={isDark ? "rgba(255, 255, 255, 0.14)" : "gray.200"}
+                  color={isDark ? "gray.100" : "gray.800"}
                   h="48px"
                   px={4}
                   min={1}
-                  _focus={{ borderColor: "indigo.500", bg: "white" }}
+                  _focus={{ borderColor: "#6366f1", bg: isDark ? "#1e253b" : "white" }}
                   required
                 />
                 {loanAmount && (
-                  <Text fontSize="xs" color="indigo.600" fontWeight="semibold" mt={1.5} pl={1}>
+                  <Text fontSize="xs" color={isDark ? "#818cf8" : "#4f46e5"} fontWeight="semibold" mt={1.5} pl={1}>
                     {numberToWordsIndian(loanAmount)}
                   </Text>
                 )}
@@ -382,7 +395,7 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
 
               {/* Tenure */}
               <Box>
-                <HStack mb={2} color="gray.600" fontSize="xs" fontWeight="bold" gap={2}>
+                <HStack mb={2} color={isDark ? "gray.300" : "gray.600"} fontSize="xs" fontWeight="bold" gap={2}>
                   <Calendar size={14} color="#ea580c" />
                   <Text>TENURE (MONTHS)</Text>
                 </HStack>
@@ -391,17 +404,17 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
                   value={tenure}
                   onChange={(e) => setTenure(e.target.value)}
                   placeholder="e.g. 24"
-                  bg="gray.50"
-                  borderColor="gray.250"
-                  color="gray.850"
+                  bg={isDark ? "#1a2033" : "gray.50"}
+                  borderColor={isDark ? "rgba(255, 255, 255, 0.14)" : "gray.200"}
+                  color={isDark ? "gray.100" : "gray.800"}
                   h="48px"
                   px={4}
                   min={1}
-                  _focus={{ borderColor: "indigo.500", bg: "white" }}
+                  _focus={{ borderColor: "#6366f1", bg: isDark ? "#1e253b" : "white" }}
                   required
                 />
                 {tenure && (
-                  <Text fontSize="xs" color="indigo.600" fontWeight="semibold" mt={1.5} pl={1}>
+                  <Text fontSize="xs" color={isDark ? "#818cf8" : "#4f46e5"} fontWeight="semibold" mt={1.5} pl={1}>
                     {formatMonthsToReadable(tenure)}
                   </Text>
                 )}
@@ -409,7 +422,7 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
 
               {/* Installment Start Date */}
               <Box position="relative">
-                <HStack mb={2} color="gray.600" fontSize="xs" fontWeight="bold" gap={2}>
+                <HStack mb={2} color={isDark ? "gray.300" : "gray.600"} fontSize="xs" fontWeight="bold" gap={2}>
                   <CalendarRange size={14} color="#2563eb" />
                   <Text>INSTALLMENT START DATE</Text>
                 </HStack>
@@ -426,15 +439,15 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
                   <DatePicker.Control position="relative" display="flex" w="100%">
                     <DatePicker.Input
                       placeholder="Select Date"
-                      bg="gray.50"
-                      borderColor="gray.250"
-                      color="gray.850"
+                      bg={isDark ? "#1a2033" : "gray.50"}
+                      borderColor={isDark ? "rgba(255, 255, 255, 0.14)" : "gray.200"}
+                      color={isDark ? "gray.100" : "gray.800"}
                       h="48px"
                       w="100%"
                       fontSize="sm"
                       px={4}
                       borderRadius="md"
-                      _focus={{ borderColor: "indigo.500", bg: "white" }}
+                      _focus={{ borderColor: "#6366f1", bg: isDark ? "#1e253b" : "white" }}
                       required
                     />
                     <DatePicker.Trigger
@@ -446,7 +459,7 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
                         background: 'none',
                         border: 'none',
                         cursor: 'pointer',
-                        color: '#6B7280',
+                        color: isDark ? '#94a3b8' : '#6B7280',
                         zIndex: 2
                       }}
                     >
@@ -456,9 +469,10 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
                   <Portal>
                     <DatePicker.Positioner zIndex={1100}>
                       <DatePicker.Content
-                        bg="white"
+                        bg={isDark ? "#131826" : "white"}
+                        color={isDark ? "gray.100" : "gray.800"}
                         border="1px solid"
-                        borderColor="gray.200"
+                        borderColor={isDark ? "rgba(255, 255, 255, 0.14)" : "gray.200"}
                         borderRadius="md"
                         boxShadow="lg"
                         p={4}
@@ -483,7 +497,7 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
 
               {/* Interest Type */}
               <Box>
-                <HStack mb={2} color="gray.600" fontSize="xs" fontWeight="bold" gap={2}>
+                <HStack mb={2} color={isDark ? "gray.300" : "gray.600"} fontSize="xs" fontWeight="bold" gap={2}>
                   <TrendingUp size={14} color="#db2777" />
                   <Text>INTEREST TYPE</Text>
                 </HStack>
@@ -491,16 +505,16 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
                   <NativeSelectField
                     value={interestType}
                     onChange={(e: any) => setInterestType(e.target.value)}
-                    bg="gray.50"
+                    bg={isDark ? "#1a2033" : "gray.50"}
                     border="1px solid"
-                    borderColor="gray.250"
-                    color="gray.850"
+                    borderColor={isDark ? "rgba(255, 255, 255, 0.14)" : "gray.200"}
+                    color={isDark ? "gray.100" : "gray.800"}
                     borderRadius="md"
                     px={4}
                     h="48px"
                     fontSize="sm"
                     outline="none"
-                    _focus={{ borderColor: "indigo.500", bg: "white" }}
+                    _focus={{ borderColor: "#6366f1", bg: isDark ? "#1e253b" : "white" }}
                   >
                     <option value="Fixed">Fixed Rate</option>
                     <option value="Floating">Floating Rate</option>
@@ -510,7 +524,7 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
 
               {/* ROI */}
               <Box>
-                <HStack mb={2} color="gray.600" fontSize="xs" fontWeight="bold" gap={2}>
+                <HStack mb={2} color={isDark ? "gray.300" : "gray.600"} fontSize="xs" fontWeight="bold" gap={2}>
                   <Percent size={14} color="#0d9488" />
                   <Text>RATE OF INTEREST (ROI % ANNUALLY)</Text>
                 </HStack>
@@ -520,44 +534,46 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
                   value={roi}
                   onChange={(e) => setRoi(e.target.value)}
                   placeholder="e.g. 7.25"
-                  bg="gray.50"
-                  borderColor="gray.250"
-                  color="gray.850"
+                  bg={isDark ? "#1a2033" : "gray.50"}
+                  borderColor={isDark ? "rgba(255, 255, 255, 0.14)" : "gray.200"}
+                  color={isDark ? "gray.100" : "gray.800"}
                   h="48px"
                   px={4}
                   min={0}
-                  _focus={{ borderColor: "indigo.500", bg: "white" }}
+                  _focus={{ borderColor: "#6366f1", bg: isDark ? "#1e253b" : "white" }}
                   required
                 />
               </Box>
 
-              {/* Loan Status */}
-              <Box>
-                <HStack mb={2} color="gray.600" fontSize="xs" fontWeight="bold" gap={2}>
-                  <Activity size={14} color="#059669" />
-                  <Text>LOAN STATUS</Text>
-                </HStack>
-                <NativeSelectRoot w="100%">
-                  <NativeSelectField
-                    value={status}
-                    onChange={(e: any) => setStatus(e.target.value as any)}
-                    bg="gray.50"
-                    border="1px solid"
-                    borderColor="gray.250"
-                    color="gray.850"
-                    borderRadius="md"
-                    px={4}
-                    h="48px"
-                    fontSize="sm"
-                    outline="none"
-                    _focus={{ borderColor: "indigo.500", bg: "white" }}
-                  >
-                    <option value="Active">Active</option>
-                    <option value="Pending">Pending</option>
-                    <option value="Paid">Paid</option>
-                  </NativeSelectField>
-                </NativeSelectRoot>
-              </Box>
+              {/* Loan Status (only shown when updating an existing loan) */}
+              {loan && (
+                <Box>
+                  <HStack mb={2} color={isDark ? "gray.300" : "gray.600"} fontSize="xs" fontWeight="bold" gap={2}>
+                    <Activity size={14} color="#059669" />
+                    <Text>LOAN STATUS</Text>
+                  </HStack>
+                  <NativeSelectRoot w="100%">
+                    <NativeSelectField
+                      value={status}
+                      onChange={(e: any) => setStatus(e.target.value as any)}
+                      bg={isDark ? "#1a2033" : "gray.50"}
+                      border="1px solid"
+                      borderColor={isDark ? "rgba(255, 255, 255, 0.14)" : "gray.200"}
+                      color={isDark ? "gray.100" : "gray.800"}
+                      borderRadius="md"
+                      px={4}
+                      h="48px"
+                      fontSize="sm"
+                      outline="none"
+                      _focus={{ borderColor: "#6366f1", bg: isDark ? "#1e253b" : "white" }}
+                    >
+                      <option value="Active">Active</option>
+                      <option value="Pending">Pending</option>
+                      <option value="Paid">Paid</option>
+                    </NativeSelectField>
+                  </NativeSelectRoot>
+                </Box>
+              )}
             </VStack>
           </Box>
 
@@ -566,18 +582,18 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
             gap={3} 
             p={{ base: 4, sm: 6 }} 
             borderTop="1px solid" 
-            borderColor="gray.100" 
-            bg="white"
+            borderColor={isDark ? "rgba(255, 255, 255, 0.1)" : "gray.200"} 
+            bg={isDark ? "#131826" : "white"}
             direction="row"
             flexShrink={0}
           >
             <Button
               variant="outline"
-              borderColor="gray.200"
-              color="gray.700"
-              _hover={{ bg: "gray.50" }}
+              borderColor={isDark ? "rgba(255, 255, 255, 0.18)" : "gray.200"}
+              color={isDark ? "gray.200" : "gray.700"}
+              _hover={{ bg: isDark ? "#1a2033" : "gray.50" }}
               onClick={onClose}
-              w="100%"
+              flex={1}
               h="44px"
               fontSize="sm"
               fontWeight="medium"
@@ -587,13 +603,10 @@ export function AddLoanPanel({ isOpen, onClose, customerId, onLoanAdded, loan }:
             <Button
               type="submit"
               disabled={loading}
-              bg="indigo.600"
-              bgGradient="to-r"
-              gradientFrom="indigo.600"
-              gradientTo="purple.600"
+              bg="blue.600"
               color="white"
-              _hover={{ bg: "indigo.750", bgGradient: "to-r", gradientFrom: "indigo.700", gradientTo: "purple.700" }}
-              w="100%"
+              _hover={{ bg: "blue.700" }}
+              flex={1}
               h="44px"
               fontSize="sm"
               fontWeight="bold"

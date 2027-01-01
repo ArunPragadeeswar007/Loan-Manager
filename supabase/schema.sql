@@ -93,3 +93,69 @@ CREATE POLICY "Allow users to update their own loans" ON public.loans
 CREATE POLICY "Allow users to delete their own loans" ON public.loans
   FOR DELETE USING (auth.uid() = customer_id);
 
+-- Create loan_interest_movements table for tracking interest rate changes over time
+CREATE TABLE IF NOT EXISTS public.loan_interest_movements (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  loan_id UUID REFERENCES public.loans(id) ON DELETE CASCADE NOT NULL,
+  customer_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE NOT NULL,
+  interest_rate NUMERIC NOT NULL CHECK (interest_rate >= 0),
+  effective_date DATE NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_loan_interest_movements_loan_effective_date
+  ON public.loan_interest_movements (loan_id, effective_date);
+
+-- Enable Row Level Security
+ALTER TABLE public.loan_interest_movements ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow users to read their own loan interest movements" ON public.loan_interest_movements;
+DROP POLICY IF EXISTS "Allow users to insert their own loan interest movements" ON public.loan_interest_movements;
+DROP POLICY IF EXISTS "Allow users to update their own loan interest movements" ON public.loan_interest_movements;
+DROP POLICY IF EXISTS "Allow users to delete their own loan interest movements" ON public.loan_interest_movements;
+
+CREATE POLICY "Allow users to read their own loan interest movements" ON public.loan_interest_movements
+  FOR SELECT USING (auth.uid() = customer_id);
+
+CREATE POLICY "Allow users to insert their own loan interest movements" ON public.loan_interest_movements
+  FOR INSERT WITH CHECK (auth.uid() = customer_id);
+
+CREATE POLICY "Allow users to update their own loan interest movements" ON public.loan_interest_movements
+  FOR UPDATE USING (auth.uid() = customer_id) WITH CHECK (auth.uid() = customer_id);
+
+CREATE POLICY "Allow users to delete their own loan interest movements" ON public.loan_interest_movements
+  FOR DELETE USING (auth.uid() = customer_id);
+
+-- Create loan_emi_movements table for tracking EMI updates over time
+CREATE TABLE IF NOT EXISTS public.loan_emi_movements (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  loan_id UUID REFERENCES public.loans(id) ON DELETE CASCADE NOT NULL,
+  customer_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE NOT NULL,
+  emi_amount NUMERIC NOT NULL CHECK (emi_amount > 0),
+  effective_date DATE NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_loan_emi_movements_loan_effective_date
+  ON public.loan_emi_movements (loan_id, effective_date);
+
+-- Enable Row Level Security
+ALTER TABLE public.loan_emi_movements ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow users to read their own loan emi movements" ON public.loan_emi_movements;
+DROP POLICY IF EXISTS "Allow users to insert their own loan emi movements" ON public.loan_emi_movements;
+DROP POLICY IF EXISTS "Allow users to update their own loan emi movements" ON public.loan_emi_movements;
+DROP POLICY IF EXISTS "Allow users to delete their own loan emi movements" ON public.loan_emi_movements;
+
+CREATE POLICY "Allow users to read their own loan emi movements" ON public.loan_emi_movements
+  FOR SELECT USING (auth.uid() = customer_id);
+
+CREATE POLICY "Allow users to insert their own loan emi movements" ON public.loan_emi_movements
+  FOR INSERT WITH CHECK (auth.uid() = customer_id);
+
+CREATE POLICY "Allow users to update their own loan emi movements" ON public.loan_emi_movements
+  FOR UPDATE USING (auth.uid() = customer_id) WITH CHECK (auth.uid() = customer_id);
+
+CREATE POLICY "Allow users to delete their own loan emi movements" ON public.loan_emi_movements
+  FOR DELETE USING (auth.uid() = customer_id);
+
