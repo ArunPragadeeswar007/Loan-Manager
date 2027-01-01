@@ -2,11 +2,11 @@ import React from 'react';
 import { 
   X, 
   Sparkles, 
-  Shield, 
-  User, 
-  Briefcase, 
-  Calculator, 
-  Smartphone 
+  TrendingUp, 
+  Wallet, 
+  CalendarCheck, 
+  Moon, 
+  Calculator 
 } from 'lucide-react';
 import { 
   Box, 
@@ -35,78 +35,78 @@ interface ReleaseNotesModalProps {
   onClose: () => void;
 }
 
-export const CURRENT_RELEASE_VERSION = '1.0.0';
-const RELEASE_DATE = 'June 5, 2026';
+export const CURRENT_RELEASE_VERSION = '2.0.0';
+const RELEASE_DATE = 'January 2, 2027';
 
 const FEATURES: ReleaseFeature[] = [
   {
-    title: 'Secure Google OAuth',
-    category: 'Security',
-    icon: Shield,
-    iconColor: '#2563eb', // Blue
-    iconBg: 'blue.50',
-    badgeBg: 'rgba(37, 99, 235, 0.1)',
-    badgeColor: 'blue.700',
-    description: 'Enterprise-grade authentication with automatic relational profile synchronization.',
-    bullets: [
-      'Protected routes and secure Supabase token handling.',
-      'Auto-generation of profile data in database upon Google sign-in.'
-    ]
-  },
-  {
-    title: 'Profile Dashboard',
-    category: 'User Experience',
-    icon: User,
-    iconColor: '#7c3aed', // Purple
+    title: 'Interest Rate Movements',
+    category: 'Analytics',
+    icon: TrendingUp,
+    iconColor: '#4f46e5',
     iconBg: 'purple.50',
-    badgeBg: 'rgba(124, 58, 237, 0.1)',
-    badgeColor: 'purple.700',
-    description: 'Personalized user space to customize contact info and profile imagery.',
-    bullets: [
-      'Manage full name, synced email, and contact details.',
-      'Dynamic initials fallback generator for missing profile avatars.'
-    ]
-  },
-  {
-    title: 'Loan Tracking (CRUD)',
-    category: 'Feature',
-    icon: Briefcase,
-    iconColor: '#4f46e5', // Indigo
-    iconBg: 'indigo.50',
     badgeBg: 'rgba(79, 70, 229, 0.1)',
-    badgeColor: 'indigo.700',
-    description: 'Comprehensive tracker for managing the complete lifecycle of loan agreements.',
+    badgeColor: 'purple.700',
+    description: 'Track historical and upcoming floating or fixed interest rate changes over time.',
     bullets: [
-      'Toggle between Home, Car, Personal, Business, and Education loans.',
-      'Track interest types, annual ROI, installment schedules, and status values.'
+      'Add multiple rate-change ranges with effective dates from the loan card or detail view.',
+      'Automatically recalculates EMIs, total interest, and amortization schedules.'
     ]
   },
   {
-    title: 'Runtime Calculations',
-    category: 'Utility',
-    icon: Calculator,
-    iconColor: '#059669', // Emerald/Green
+    title: 'EMI Updates & Early Payoff',
+    category: 'Feature',
+    icon: Wallet,
+    iconColor: '#059669',
     iconBg: 'green.50',
     badgeBg: 'rgba(5, 150, 105, 0.1)',
     badgeColor: 'green.700',
-    description: 'Mathematical engines computing financial summaries dynamically on load.',
+    description: 'Override monthly EMI amounts across custom date ranges to plan faster repayments.',
     bullets: [
-      'Computes paid principal and interest in real-time based on elapsed tenure.',
-      'Rupee-to-words Indian currency converter (e.g. Lakhs/Crores) and month-to-year reader.'
+      'Preview recalculated payoff duration and interest savings before saving.',
+      'Synced across portfolio widgets, loan cards, and amortization tables.'
     ]
   },
   {
-    title: 'Responsive Optimization',
-    category: 'Interface',
-    icon: Smartphone,
-    iconColor: '#db2777', // Pink
-    iconBg: 'pink.50',
-    badgeBg: 'rgba(219, 39, 119, 0.1)',
-    badgeColor: 'pink.700',
-    description: 'Fully refactored UI structure for fluid adaptation across all viewports.',
+    title: 'Debt-Free Date & Upcoming Dues',
+    category: 'Dashboard',
+    icon: CalendarCheck,
+    iconColor: '#2563eb',
+    iconBg: 'blue.50',
+    badgeBg: 'rgba(37, 99, 235, 0.1)',
+    badgeColor: 'blue.700',
+    description: 'Redesigned home dashboard with top navigation, hero summary, and overlapping widgets.',
     bullets: [
-      'Sticky headers and interactive slide-in drawers for mobile layout.',
-      'Optimized touch-friendly data card stacks replacing dense tables on small screens.'
+      'Projects your portfolio-wide Debt-Free Date accounting for all rate and EMI movements.',
+      'Lists upcoming 30-day EMI dues with one-click navigation to loan details.'
+    ]
+  },
+  {
+    title: 'Editorial Loan Cards & Dark Theme',
+    category: 'UI / UX',
+    icon: Moon,
+    iconColor: '#7c3aed',
+    iconBg: 'purple.50',
+    badgeBg: 'rgba(124, 58, 237, 0.1)',
+    badgeColor: 'purple.700',
+    description: 'Loan Manager 360 visual refresh with persistent Light/Dark theme and smooth animations.',
+    bullets: [
+      'Clean editorial loan cards, auto-generated #LN IDs, and toast notifications.',
+      'Full dark theme support across dashboard, loans, profile, and RHS drawers.'
+    ]
+  },
+  {
+    title: 'Unified Amortization Engine',
+    category: 'Utility',
+    icon: Calculator,
+    iconColor: '#ea580c',
+    iconBg: 'orange.50',
+    badgeBg: 'rgba(234, 88, 12, 0.1)',
+    badgeColor: 'orange.700',
+    description: 'Timezone-safe, month-by-month reducing-balance schedule calculations.',
+    bullets: [
+      'Displays the active interest rate per month in the Loan Detail schedule table.',
+      'Supports Supabase persistence with automatic localStorage fallback.'
     ]
   }
 ];
