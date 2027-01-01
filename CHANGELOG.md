@@ -1,6 +1,34 @@
 # Changelog
 
-All notable changes to the **Loan Manager Pro** project will be documented in this file.
+All notable changes to the **Loan Manager 360** project will be documented in this file.
+
+---
+
+## [2.0.0] - 2027-01-02
+
+### Interest Rate Movements, EMI Updates, Home Redesign & Dark Theme
+
+This major release introduces dynamic **Interest Rate Movements** and **EMI Updates**, a redesigned **Loan Manager 360** dashboard with **Debt-Free Date** and **Upcoming Dues** widgets, **Editorial Minimal** loan cards, and full **Dark Theme** support.
+
+---
+
+### New Features & Enhancements
+
+#### 📈 Interest Rate Movements & EMI Updates
+- **Interest Rate Movements RHS Pane**: Add/remove multiple date-ranged interest rate changes (`% p.a.` + effective date) and preview recalculated EMI and total interest impact.
+- **EMI Updates RHS Pane**: Override monthly EMI amounts across custom date ranges to project early payoff duration and interest savings.
+- **Centralized Amortization Engine**: Recalculates EMIs, principal/interest split, and schedules across all rate and EMI movements (`src/utils/loanCalculations.ts`), with a **RATE** column in the Loan Detail schedule table.
+- **Database & Fallback**: Added `loan_interest_movements` and `loan_emi_movements` tables with RLS policies in `supabase/schema.sql`, plus automatic `localStorage` fallback.
+
+#### 🎨 Dashboard Redesign, Dark Theme & Branding
+- **Top Navigation & Welcome Hero**: Replaced the left sidebar with a sticky dark top navbar, **LOAN MANAGER 360** branding, and a dark **Welcome Back** hero banner showing **Total Loan Amount**.
+- **4 Overlapping Widgets**: **Debt Free Date**, **Total Interest Paid**, **Total Principal Paid**, and **Upcoming Dues**.
+- **Editorial Minimal Loan Cards**: Clean white/dark loan cards with hairline metric dividers and quick action icon buttons.
+- **Dark Theme, Animations & Toasts**: Persistent Light/Dark theme switch, staggered widget reveal animations, and auto-dismissing toast notifications.
+- **Auto-Generated Loan IDs**: Automatically generates `#LN-` GUID-like IDs on loan creation and displays Loan ID as read-only when editing.
+
+#### 🐛 Bug Fixes
+- Fixed **Add Loan** drawer submit button visibility and viewport pinning (`#5`).
 
 ---
 
