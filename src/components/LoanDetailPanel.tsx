@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { type Loan } from '../supabase';
+import { type EmiMovement, type InterestRateMovement, type Loan } from '../supabase';
+import { getLoanSummaryMetrics } from '../utils/loanCalculations';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -58,69 +59,12 @@ ChartJS.register(
 
 interface LoanDetailPanelProps {
   loan: Loan;
+  isDark?: boolean;
+  movements?: InterestRateMovement[];
+  emiMovements?: EmiMovement[];
+  onOpenRateMovements?: (loan: Loan) => void;
+  onOpenEmiMovements?: (loan: Loan) => void;
   onBack: () => void;
-}
-
-// EMI formula (reducing balance)
-function calculateEMI(principal: number, annualRate: number, tenureMonths: number): number {
-  if (annualRate === 0) return principal / tenureMonths;
-  const r = annualRate / 100 / 12;
-  return principal * r * Math.pow(1 + r, tenureMonths) / (Math.pow(1 + r, tenureMonths) - 1);
-}
-
-// Generate full amortization schedule
-interface AmortizationRow {
-  month: number;
-  label: string;
-  interest: number;
-  principal: number;
-  emi: number;
-  balance: number;
-  cumulativePaid: number;
-}
-
-function generateAmortizationSchedule(
-  loanAmount: number,
-  annualRate: number,
-  tenureMonths: number,
-  startDate: Date
-): AmortizationRow[] {
-  const emi = calculateEMI(loanAmount, annualRate, tenureMonths);
-  const r = annualRate / 100 / 12;
-  let balance = loanAmount;
-  let cumulativePaid = 0;
-  const schedule: AmortizationRow[] = [];
-
-  for (let month = 1; month <= tenureMonths; month++) {
-    const interest = annualRate === 0 ? 0 : balance * r;
-    const principal = emi - interest;
-    balance = Math.max(0, balance - principal);
-    cumulativePaid += emi;
-
-    const d = new Date(startDate);
-    d.setMonth(d.getMonth() + month - 1);
-    const label = d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
-
-    schedule.push({ month, label, interest, principal, emi, balance, cumulativePaid });
-  }
-
-  return schedule;
-}
-
-// Elapsed months
-function getElapsedMonths(loan: Loan): number {
-  if (loan.status === 'Pending') return 0;
-  if (loan.status === 'Paid') return loan.tenure;
-
-  const startDate = new Date(loan.installment_start_date);
-  const today = new Date();
-  if (today < startDate) return 0;
-
-  const diffYears = today.getFullYear() - startDate.getFullYear();
-  const diffMonths = today.getMonth() - startDate.getMonth();
-  let elapsed = diffYears * 12 + diffMonths;
-  if (today.getDate() >= startDate.getDate()) elapsed += 1;
-  return Math.min(elapsed, loan.tenure);
 }
 
 const rupeeFormatter = new Intl.NumberFormat('en-IN', {
@@ -135,33 +79,43 @@ const rupeeFormatterDecimals = new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 2
 });
 
-export function LoanDetailPanel({ loan, onBack }: LoanDetailPanelProps) {
+export function LoanDetailPanel({
+  loan,
+  isDark = false,
+  movements = [],
+  emiMovements = [],
+  onOpenRateMovements,
+  onOpenEmiMovements,
+  onBack
+}: LoanDetailPanelProps) {
   const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart');
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   const startDate = new Date(loan.installment_start_date);
-  const emi = calculateEMI(loan.loan_amount, loan.roi, loan.tenure);
-  const elapsed = getElapsedMonths(loan);
-  const remaining = loan.tenure - elapsed;
-  const progress = loan.tenure > 0 ? (elapsed / loan.tenure) * 100 : 0;
+  const {
+    schedule,
+    elapsed,
+    currentRate,
+    currentEmi: emi,
+    totalInterestFull,
+    interestPaid,
+    principalPaid,
+    outstandingBalance,
+  } = useMemo(
+    () => getLoanSummaryMetrics(loan, movements, emiMovements),
+    [loan, movements, emiMovements]
+  );
+
+  const effectiveTenure = schedule.length > 0 ? schedule.length : loan.tenure;
+  const remaining = Math.max(0, effectiveTenure - elapsed);
+  const progress = effectiveTenure > 0 ? (elapsed / effectiveTenure) * 100 : 0;
 
   const endDate = new Date(startDate);
   endDate.setMonth(endDate.getMonth() + loan.tenure);
 
-  // Generate schedule
-  const schedule = useMemo(
-    () => generateAmortizationSchedule(loan.loan_amount, loan.roi, loan.tenure, startDate),
-    [loan.loan_amount, loan.roi, loan.tenure, loan.installment_start_date]
-  );
-
   // Financial aggregates
-  const totalInterestFull = schedule.reduce((s, r) => s + r.interest, 0);
   const totalLoanValue = loan.loan_amount + totalInterestFull;
-
-  const interestPaid = schedule.slice(0, elapsed).reduce((s, r) => s + r.interest, 0);
-  const principalPaid = schedule.slice(0, elapsed).reduce((s, r) => s + r.principal, 0);
   const totalPaid = interestPaid + principalPaid;
-  const outstandingBalance = loan.loan_amount - principalPaid;
 
   // Early closure savings
   const interestRemaining = totalInterestFull - interestPaid;
@@ -235,7 +189,7 @@ export function LoanDetailPanel({ loan, onBack }: LoanDetailPanelProps) {
             size: 12,
             weight: 600 as const,
           },
-          color: '#64748b',
+          color: isDark ? '#cbd5e1' : '#64748b',
         }
       },
       tooltip: {
@@ -566,6 +520,7 @@ export function LoanDetailPanel({ loan, onBack }: LoanDetailPanelProps) {
                   <thead>
                     <tr style={{ borderBottom: '2px solid', borderColor: '#e2e8f0', textAlign: 'left' }}>
                       <th style={{ padding: '10px 8px', color: '#64748b', fontWeight: 'bold' }}>MONTH</th>
+                      <th style={{ padding: '10px 8px', color: '#64748b', fontWeight: 'bold', textAlign: 'right' }}>RATE</th>
                       <th style={{ padding: '10px 8px', color: '#64748b', fontWeight: 'bold', textAlign: 'right' }}>PRINCIPAL</th>
                       <th style={{ padding: '10px 8px', color: '#64748b', fontWeight: 'bold', textAlign: 'right' }}>INTEREST</th>
                       <th style={{ padding: '10px 8px', color: '#64748b', fontWeight: 'bold', textAlign: 'right' }}>EMI</th>
@@ -586,6 +541,9 @@ export function LoanDetailPanel({ loan, onBack }: LoanDetailPanelProps) {
                         >
                           <td style={{ padding: '10px 8px', color: isCurrent ? '#4f46e5' : '#1e293b' }}>
                             {row.label} {isCurrent && ' (Current Month)'}
+                          </td>
+                          <td style={{ padding: '10px 8px', textAlign: 'right', color: '#4f46e5', fontWeight: 'semibold' }}>
+                            {row.rate}%
                           </td>
                           <td style={{ padding: '10px 8px', textAlign: 'right', color: '#334155' }}>
                             {rupeeFormatter.format(row.principal)}
@@ -646,7 +604,7 @@ export function LoanDetailPanel({ loan, onBack }: LoanDetailPanelProps) {
                   transform="rotate(-90 70 70)"
                   style={{ transition: 'stroke-dasharray 0.8s ease' }}
                 />
-                <text x="70" y="66" textAnchor="middle" fontSize="15" fontWeight="800" fill="#1e293b" fontFamily="'Plus Jakarta Sans', sans-serif">
+                <text x="70" y="66" textAnchor="middle" fontSize="15" fontWeight="800" fill={isDark ? '#f1f5f9' : '#1e293b'} fontFamily="'Plus Jakarta Sans', sans-serif">
                   {Math.round(principalPercent)}%
                 </text>
                 <text x="70" y="82" textAnchor="middle" fontSize="9" fill="#94a3b8" fontFamily="'Plus Jakarta Sans', sans-serif">
@@ -700,7 +658,7 @@ export function LoanDetailPanel({ loan, onBack }: LoanDetailPanelProps) {
                     <stop offset="100%" stopColor="#a855f7" />
                   </linearGradient>
                 </defs>
-                <text x="60" y="56" textAnchor="middle" fontSize="20" fontWeight="800" fill="#1e293b" fontFamily="'Plus Jakarta Sans', sans-serif">
+                <text x="60" y="56" textAnchor="middle" fontSize="20" fontWeight="800" fill={isDark ? '#f1f5f9' : '#1e293b'} fontFamily="'Plus Jakarta Sans', sans-serif">
                   {Math.round(progress)}%
                 </text>
                 <text x="60" y="72" textAnchor="middle" fontSize="9" fill="#94a3b8" fontFamily="'Plus Jakarta Sans', sans-serif">
@@ -769,10 +727,42 @@ export function LoanDetailPanel({ loan, onBack }: LoanDetailPanelProps) {
             <SummaryRow
               icon={Percent}
               iconColor="#0d9488"
-              label="Rate of Interest"
-              value={`${loan.roi}% p.a.`}
-              isLast
+              label="Current Rate of Interest"
+              value={movements.length > 0 ? `${currentRate}% p.a. (Initial: ${loan.roi}%)` : `${currentRate}% p.a.`}
+              isLast={!onOpenRateMovements && !onOpenEmiMovements}
             />
+            {(onOpenRateMovements || onOpenEmiMovements) && (
+              <VStack pt={3} gap={2} align="stretch">
+                {onOpenRateMovements && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    borderColor="gray.200"
+                    color="#4f46e5"
+                    _hover={{ bg: "rgba(99, 102, 241, 0.08)", borderColor: "#6366f1" }}
+                    onClick={() => onOpenRateMovements(loan)}
+                    gap={2}
+                    w="100%"
+                  >
+                    <TrendingUp size={14} /> Manage Interest Rate Movements ({movements.length})
+                  </Button>
+                )}
+                {onOpenEmiMovements && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    borderColor="gray.200"
+                    color="#059669"
+                    _hover={{ bg: "rgba(16, 185, 129, 0.08)", borderColor: "#10b981" }}
+                    onClick={() => onOpenEmiMovements(loan)}
+                    gap={2}
+                    w="100%"
+                  >
+                    <Wallet size={14} /> Manage EMI Updates ({emiMovements.length})
+                  </Button>
+                )}
+              </VStack>
+            )}
           </VStack>
         </Box>
 
@@ -949,6 +939,7 @@ export function LoanDetailPanel({ loan, onBack }: LoanDetailPanelProps) {
                   <thead>
                     <tr style={{ borderBottom: '2px solid', borderColor: '#e2e8f0', textAlign: 'left', position: 'sticky', top: 0, backgroundColor: 'white', zIndex: 10 }}>
                       <th style={{ padding: '10px 8px', color: '#64748b', fontWeight: 'bold' }}>MONTH</th>
+                      <th style={{ padding: '10px 8px', color: '#64748b', fontWeight: 'bold', textAlign: 'right' }}>RATE</th>
                       <th style={{ padding: '10px 8px', color: '#64748b', fontWeight: 'bold', textAlign: 'right' }}>PRINCIPAL</th>
                       <th style={{ padding: '10px 8px', color: '#64748b', fontWeight: 'bold', textAlign: 'right' }}>INTEREST</th>
                       <th style={{ padding: '10px 8px', color: '#64748b', fontWeight: 'bold', textAlign: 'right' }}>EMI</th>
@@ -969,6 +960,9 @@ export function LoanDetailPanel({ loan, onBack }: LoanDetailPanelProps) {
                         >
                           <td style={{ padding: '10px 8px', color: isCurrent ? '#4f46e5' : '#1e293b' }}>
                             {row.label} {isCurrent && ' (Current Month)'}
+                          </td>
+                          <td style={{ padding: '10px 8px', textAlign: 'right', color: '#4f46e5', fontWeight: 'semibold' }}>
+                            {row.rate}%
                           </td>
                           <td style={{ padding: '10px 8px', textAlign: 'right', color: '#334155' }}>
                             {rupeeFormatter.format(row.principal)}

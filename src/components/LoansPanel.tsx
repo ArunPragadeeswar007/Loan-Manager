@@ -1,10 +1,11 @@
 import { useState, useMemo } from 'react';
-import { type Loan } from '../supabase';
+import { type EmiMovement, type InterestRateMovement, type Loan } from '../supabase';
+import { getElapsedMonths, getLoanSummaryMetrics } from '../utils/loanCalculations';
 import {
   Search,
   Plus,
   ArrowUpDown,
-  Eye,
+  ArrowRight,
   Pencil,
   Trash2,
   Home,
@@ -14,7 +15,8 @@ import {
   ShieldCheck,
   User,
   Wallet,
-  ChevronRight
+  Banknote,
+  Percent
 } from 'lucide-react';
 import {
   Box,
@@ -31,17 +33,15 @@ import {
 interface LoansPanelProps {
   loans: Loan[];
   loansLoading: boolean;
+  isDark?: boolean;
+  movementsByLoanId?: Record<string, InterestRateMovement[]>;
+  emiMovementsByLoanId?: Record<string, EmiMovement[]>;
   onViewDetail: (loan: Loan) => void;
   onEditLoan: (loan: Loan) => void;
   onDeleteLoan: (loanId: string) => void;
   onAddLoan: () => void;
-}
-
-// EMI calculation helper (reducing balance)
-function calculateEMI(principal: number, annualRate: number, tenureMonths: number): number {
-  if (annualRate === 0) return principal / tenureMonths;
-  const r = annualRate / 100 / 12;
-  return principal * r * Math.pow(1 + r, tenureMonths) / (Math.pow(1 + r, tenureMonths) - 1);
+  onOpenRateMovements: (loan: Loan) => void;
+  onOpenEmiMovements: (loan: Loan) => void;
 }
 
 // Loan type icon mapping
@@ -57,55 +57,6 @@ function getLoanTypeIcon(type: string) {
   }
 }
 
-// Loan type gradient mapping
-function getLoanTypeGradient(type: string): { from: string; to: string; bg: string } {
-  switch (type) {
-    case 'Home': return { from: '#6366f1', to: '#8b5cf6', bg: 'rgba(99, 102, 241, 0.08)' };
-    case 'Car': return { from: '#3b82f6', to: '#06b6d4', bg: 'rgba(59, 130, 246, 0.08)' };
-    case 'Education': return { from: '#8b5cf6', to: '#d946ef', bg: 'rgba(139, 92, 246, 0.08)' };
-    case 'Business': return { from: '#f59e0b', to: '#f97316', bg: 'rgba(245, 158, 11, 0.08)' };
-    case 'Insurance': return { from: '#10b981', to: '#14b8a6', bg: 'rgba(16, 185, 129, 0.08)' };
-    case 'Personal': return { from: '#ec4899', to: '#f43f5e', bg: 'rgba(236, 72, 153, 0.08)' };
-    default: return { from: '#64748b', to: '#94a3b8', bg: 'rgba(100, 116, 139, 0.08)' };
-  }
-}
-
-// Health status
-function getLoanHealth(loan: Loan): { color: string; label: string; dot: string } {
-  if (loan.status === 'Paid') return { color: '#059669', label: 'Completed', dot: '🟢' };
-  if (loan.status === 'Pending') return { color: '#d97706', label: 'Pending', dot: '🟡' };
-
-  // Active loan — check timeline
-  const startDate = new Date(loan.installment_start_date);
-  const endDate = new Date(startDate);
-  endDate.setMonth(endDate.getMonth() + loan.tenure);
-  const today = new Date();
-
-  if (today > endDate) return { color: '#ef4444', label: 'Overdue', dot: '🔴' };
-
-  const monthsRemaining = (endDate.getFullYear() - today.getFullYear()) * 12 + (endDate.getMonth() - today.getMonth());
-  if (monthsRemaining <= 6) return { color: '#f59e0b', label: 'Nearing Maturity', dot: '🟡' };
-
-  return { color: '#10b981', label: 'On Track', dot: '🟢' };
-}
-
-// Elapsed months calculation
-function getElapsedMonths(loan: Loan): number {
-  if (loan.status === 'Pending') return 0;
-  if (loan.status === 'Paid') return loan.tenure;
-
-  const startDate = new Date(loan.installment_start_date);
-  const today = new Date();
-  if (today < startDate) return 0;
-
-  const diffYears = today.getFullYear() - startDate.getFullYear();
-  const diffMonths = today.getMonth() - startDate.getMonth();
-  let elapsed = diffYears * 12 + diffMonths;
-  if (today.getDate() >= startDate.getDate()) elapsed += 1;
-
-  return Math.min(elapsed, loan.tenure);
-}
-
 type SortOption = 'newest' | 'amount-desc' | 'amount-asc' | 'tenure-remaining';
 
 const rupeeFormatter = new Intl.NumberFormat('en-IN', {
@@ -117,10 +68,15 @@ const rupeeFormatter = new Intl.NumberFormat('en-IN', {
 export function LoansPanel({
   loans,
   loansLoading,
+  isDark = false,
+  movementsByLoanId = {},
+  emiMovementsByLoanId = {},
   onViewDetail,
   onEditLoan,
   onDeleteLoan,
-  onAddLoan
+  onAddLoan,
+  onOpenRateMovements,
+  onOpenEmiMovements
 }: LoansPanelProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('newest');
@@ -136,11 +92,14 @@ export function LoansPanel({
     return loans
       .filter(l => l.status === 'Active')
       .reduce((sum, l) => {
-        const elapsed = getElapsedMonths(l);
-        const principalPaid = (l.loan_amount / l.tenure) * elapsed;
-        return sum + (l.loan_amount - principalPaid);
+        const { outstandingBalance } = getLoanSummaryMetrics(
+          l,
+          movementsByLoanId[l.id] || [],
+          emiMovementsByLoanId[l.id] || []
+        );
+        return sum + outstandingBalance;
       }, 0);
-  }, [loans]);
+  }, [loans, movementsByLoanId, emiMovementsByLoanId]);
 
   // Filtered and sorted
   const filteredLoans = useMemo(() => {
@@ -189,26 +148,24 @@ export function LoansPanel({
       {/* Page Header */}
       <Flex justify="space-between" align="flex-start" direction={{ base: "column", md: "row" }} gap={4} mb={8}>
         <Box>
-          <Heading size="lg" fontWeight="extrabold" color="gray.950" fontSize={{ base: "2xl", sm: "3xl" }} letterSpacing="-0.03em" mb={1}>
+          <Heading size="lg" fontWeight="extrabold" color={isDark ? "white" : "gray.950"} fontSize={{ base: "2xl", sm: "3xl" }} letterSpacing="-0.03em" mb={1}>
             My Loans
           </Heading>
-          <Text fontSize="sm" color="gray.500">
+          <Text fontSize="sm" color={isDark ? "gray.400" : "gray.500"}>
             Manage and track all your loan portfolios in one place.
           </Text>
         </Box>
         <Button
           onClick={onAddLoan}
-          bgGradient="to-r"
-          gradientFrom="indigo.600"
-          gradientTo="purple.600"
+          bg="blue.600"
           color="white"
           px={5}
           py={2}
           borderRadius="lg"
-          _hover={{ opacity: 0.9, transform: 'translateY(-1px)' }}
+          _hover={{ bg: 'blue.700', transform: 'translateY(-1px)' }}
           transition="all 0.2s"
           gap={2}
-          boxShadow="0 4px 14px rgba(99, 102, 241, 0.3)"
+          boxShadow="0 4px 14px rgba(37, 99, 235, 0.3)"
         >
           <Plus size={16} /> New Loan
         </Button>
@@ -216,9 +173,9 @@ export function LoansPanel({
 
       {/* Portfolio Summary Bar */}
       <Box
-        bg="white"
+        bg={isDark ? "#131826" : "white"}
         border="1px solid"
-        borderColor="gray.200"
+        borderColor={isDark ? "rgba(255, 255, 255, 0.1)" : "gray.200"}
         borderRadius="xl"
         p={5}
         mb={6}
@@ -232,64 +189,64 @@ export function LoansPanel({
         >
           <HStack gap={6} flexWrap="wrap">
             <HStack gap={2}>
-              <Flex w="36px" h="36px" borderRadius="lg" bg="indigo.50" align="center" justify="center">
-                <Icon as={Wallet} color="indigo.600" w="18px" h="18px" />
+              <Flex w="36px" h="36px" borderRadius="lg" bg={isDark ? "rgba(99, 102, 241, 0.15)" : "rgba(99, 102, 241, 0.1)"} align="center" justify="center">
+                <Icon as={Wallet} color={isDark ? "#818cf8" : "#4f46e5"} w="18px" h="18px" />
               </Flex>
               <Box>
                 <Text fontSize="10px" color="gray.400" fontWeight="bold" textTransform="uppercase">Outstanding</Text>
-                <Text fontSize="lg" fontWeight="extrabold" color="gray.900">{rupeeFormatter.format(totalOutstanding)}</Text>
+                <Text fontSize="lg" fontWeight="extrabold" color={isDark ? "white" : "gray.900"}>{rupeeFormatter.format(totalOutstanding)}</Text>
               </Box>
             </HStack>
-            <Box h="36px" w="1px" bg="gray.200" display={{ base: "none", md: "block" }} />
+            <Box h="36px" w="1px" bg={isDark ? "rgba(255, 255, 255, 0.1)" : "gray.200"} display={{ base: "none", md: "block" }} />
             <HStack gap={3} flexWrap="wrap">
               <HStack
-                bg={filterStatus === 'all' ? 'indigo.50' : 'gray.50'}
+                bg={filterStatus === 'all' ? (isDark ? 'rgba(99, 102, 241, 0.2)' : 'rgba(99, 102, 241, 0.1)') : (isDark ? '#1a2033' : 'gray.50')}
                 px={3} py={1.5} borderRadius="full" cursor="pointer"
                 onClick={() => setFilterStatus('all')}
                 border="1px solid"
-                borderColor={filterStatus === 'all' ? 'indigo.200' : 'gray.200'}
+                borderColor={filterStatus === 'all' ? '#6366f1' : (isDark ? 'rgba(255, 255, 255, 0.1)' : 'gray.200')}
                 transition="all 0.15s"
               >
-                <Text fontSize="xs" fontWeight="bold" color={filterStatus === 'all' ? 'indigo.700' : 'gray.600'}>
+                <Text fontSize="xs" fontWeight="bold" color={filterStatus === 'all' ? (isDark ? '#a5b4fc' : '#4338ca') : (isDark ? 'gray.300' : 'gray.600')}>
                   All {loans.length}
                 </Text>
               </HStack>
               <HStack
-                bg={filterStatus === 'Active' ? 'indigo.50' : 'gray.50'}
+                bg={filterStatus === 'Active' ? (isDark ? 'rgba(99, 102, 241, 0.2)' : 'rgba(99, 102, 241, 0.1)') : (isDark ? '#1a2033' : 'gray.50')}
                 px={3} py={1.5} borderRadius="full" cursor="pointer"
                 onClick={() => setFilterStatus('Active')}
                 border="1px solid"
-                borderColor={filterStatus === 'Active' ? 'indigo.200' : 'gray.200'}
+                borderColor={filterStatus === 'Active' ? '#6366f1' : (isDark ? 'rgba(255, 255, 255, 0.1)' : 'gray.200')}
                 transition="all 0.15s"
               >
                 <Box w="6px" h="6px" borderRadius="full" bg="#4f46e5" />
-                <Text fontSize="xs" fontWeight="bold" color={filterStatus === 'Active' ? 'indigo.700' : 'gray.600'}>
+                <Text fontSize="xs" fontWeight="bold" color={filterStatus === 'Active' ? (isDark ? '#a5b4fc' : '#4338ca') : (isDark ? 'gray.300' : 'gray.600')}>
                   Active {activeCount}
                 </Text>
               </HStack>
               <HStack
-                bg={filterStatus === 'Pending' ? 'orange.50' : 'gray.50'}
+                bg={filterStatus === 'Pending' ? (isDark ? 'rgba(245, 158, 11, 0.2)' : 'orange.50') : (isDark ? '#1a2033' : 'gray.50')}
                 px={3} py={1.5} borderRadius="full" cursor="pointer"
                 onClick={() => setFilterStatus('Pending')}
                 border="1px solid"
-                borderColor={filterStatus === 'Pending' ? 'orange.200' : 'gray.200'}
+                borderColor={filterStatus === 'Pending' ? '#f59e0b' : (isDark ? 'rgba(255, 255, 255, 0.1)' : 'gray.200')}
                 transition="all 0.15s"
               >
                 <Box w="6px" h="6px" borderRadius="full" bg="#d97706" />
-                <Text fontSize="xs" fontWeight="bold" color={filterStatus === 'Pending' ? 'orange.700' : 'gray.600'}>
+                <Text fontSize="xs" fontWeight="bold" color={filterStatus === 'Pending' ? (isDark ? '#fbbf24' : 'orange.700') : (isDark ? 'gray.300' : 'gray.600')}>
                   Pending {pendingCount}
                 </Text>
               </HStack>
               <HStack
-                bg={filterStatus === 'Paid' ? 'green.50' : 'gray.50'}
+                bg={filterStatus === 'Paid' ? (isDark ? 'rgba(16, 185, 129, 0.2)' : 'green.50') : (isDark ? '#1a2033' : 'gray.50')}
                 px={3} py={1.5} borderRadius="full" cursor="pointer"
                 onClick={() => setFilterStatus('Paid')}
                 border="1px solid"
-                borderColor={filterStatus === 'Paid' ? 'green.200' : 'gray.200'}
+                borderColor={filterStatus === 'Paid' ? '#10b981' : (isDark ? 'rgba(255, 255, 255, 0.1)' : 'gray.200')}
                 transition="all 0.15s"
               >
                 <Box w="6px" h="6px" borderRadius="full" bg="#059669" />
-                <Text fontSize="xs" fontWeight="bold" color={filterStatus === 'Paid' ? 'green.700' : 'gray.600'}>
+                <Text fontSize="xs" fontWeight="bold" color={filterStatus === 'Paid' ? (isDark ? '#34d399' : 'green.700') : (isDark ? 'gray.300' : 'gray.600')}>
                   Paid {paidCount}
                 </Text>
               </HStack>
@@ -309,26 +266,26 @@ export function LoansPanel({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             pl="40px"
-            bg="white"
+            bg={isDark ? "#131826" : "white"}
             border="1px solid"
-            borderColor="gray.200"
+            borderColor={isDark ? "rgba(255, 255, 255, 0.1)" : "gray.200"}
             h="44px"
             borderRadius="lg"
             fontSize="sm"
-            color="gray.800"
-            _focus={{ borderColor: "indigo.400", boxShadow: "0 0 0 3px rgba(99,102,241,0.1)" }}
+            color={isDark ? "gray.100" : "gray.800"}
+            _focus={{ borderColor: "#6366f1", boxShadow: "0 0 0 3px rgba(99,102,241,0.15)" }}
             _placeholder={{ color: "gray.400" }}
           />
         </Box>
         <Button
           variant="outline"
-          borderColor="gray.200"
-          bg="white"
-          color="gray.600"
+          borderColor={isDark ? "rgba(255, 255, 255, 0.1)" : "gray.200"}
+          bg={isDark ? "#131826" : "white"}
+          color={isDark ? "gray.200" : "gray.600"}
           h="44px"
           px={4}
           borderRadius="lg"
-          _hover={{ bg: "gray.50" }}
+          _hover={{ bg: isDark ? "#1a2033" : "gray.50" }}
           gap={2}
           fontSize="sm"
           onClick={() => {
@@ -392,181 +349,223 @@ export function LoansPanel({
         </Flex>
       ) : (
         <Grid templateColumns={{ base: "1fr", md: "repeat(2, 1fr)", xl: "repeat(3, 1fr)" }} gap={5}>
-          {filteredLoans.map((loan) => {
+          {filteredLoans.map((loan, index) => {
             const LoanIcon = getLoanTypeIcon(loan.loan_type);
-            const gradient = getLoanTypeGradient(loan.loan_type);
-            const health = getLoanHealth(loan);
-            const elapsed = getElapsedMonths(loan);
-            const progress = loan.tenure > 0 ? (elapsed / loan.tenure) * 100 : 0;
-            const emi = calculateEMI(loan.loan_amount, loan.roi, loan.tenure);
+            const loanMovements = movementsByLoanId[loan.id] || [];
+            const loanEmiMovements = emiMovementsByLoanId[loan.id] || [];
+            const { currentRate, currentEmi: emi } = getLoanSummaryMetrics(
+              loan,
+              loanMovements,
+              loanEmiMovements
+            );
 
             const statusColors = loan.status === 'Paid'
-              ? { bg: 'rgba(16, 185, 129, 0.1)', color: '#059669' }
+              ? { bg: isDark ? 'rgba(16, 185, 129, 0.16)' : '#dcfce7', color: isDark ? '#34d399' : '#166534' }
               : loan.status === 'Active'
-                ? { bg: 'rgba(99, 102, 241, 0.1)', color: '#4f46e5' }
-                : { bg: 'rgba(245, 158, 11, 0.1)', color: '#d97706' };
+                ? { bg: isDark ? 'rgba(16, 185, 129, 0.16)' : '#e6f0ec', color: isDark ? '#34d399' : '#064e3b' }
+                : { bg: isDark ? 'rgba(245, 158, 11, 0.16)' : '#fef3c7', color: isDark ? '#fbbf24' : '#92400e' };
+
+            const dividerColor = isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(15, 23, 42, 0.08)';
 
             return (
               <Box
                 key={loan.id}
-                bg="white"
+                className="animate-widget"
+                style={{ animationDelay: `${Math.min(index * 60, 360)}ms` }}
+                bg={isDark ? "#131826" : "white"}
                 border="1px solid"
-                borderColor="gray.200"
+                borderColor={isDark ? "rgba(255, 255, 255, 0.1)" : "gray.200"}
                 borderRadius="xl"
-                overflow="hidden"
-                transition="all 0.25s cubic-bezier(0.4, 0, 0.2, 1)"
+                p={5}
+                transition="all 0.2s cubic-bezier(0.4, 0, 0.2, 1)"
                 _hover={{
-                  borderColor: "indigo.300",
-                  boxShadow: "0 8px 30px rgba(99, 102, 241, 0.12)",
+                  borderColor: isDark ? "#34d399" : "#064e3b",
+                  boxShadow: isDark ? "0 8px 28px rgba(0, 0, 0, 0.35)" : "0 8px 24px rgba(15, 23, 42, 0.08)",
                   transform: "translateY(-2px)"
                 }}
                 cursor="pointer"
                 onClick={() => onViewDetail(loan)}
-                position="relative"
               >
-                {/* Top color accent bar */}
-                <Box
-                  h="3px"
-                  bgGradient="to-r"
-                  gradientFrom={gradient.from}
-                  gradientTo={gradient.to}
-                />
-
-                <Box p={5}>
-                  {/* Card Header */}
-                  <Flex justify="space-between" align="flex-start" mb={4}>
-                    <HStack gap={3}>
-                      <Flex
-                        w="42px" h="42px" borderRadius="xl"
-                        bg={gradient.bg}
-                        align="center" justify="center"
-                        flexShrink={0}
-                      >
-                        <LoanIcon size={20} color={gradient.from} />
-                      </Flex>
-                      <Box>
-                        <Text fontSize="sm" fontWeight="bold" color="gray.900" lineHeight="1.2">
-                          {loan.loan_type} Loan
-                        </Text>
-                        <Text fontSize="xs" color="indigo.600" fontWeight="semibold">
-                          {loan.loan_number}
-                        </Text>
-                      </Box>
-                    </HStack>
-                    <HStack gap={2}>
-                      <Text fontSize="10px" title={health.label}>{health.dot}</Text>
-                      <Flex
-                        bg={statusColors.bg}
-                        color={statusColors.color}
-                        px={2.5}
-                        py={0.5}
-                        borderRadius="full"
-                        fontSize="10px"
-                        fontWeight="bold"
-                      >
-                        {loan.status}
-                      </Flex>
-                    </HStack>
-                  </Flex>
-
-                  {/* Amount */}
-                  <Text fontSize="2xl" fontWeight="extrabold" color="gray.900" mb={1} letterSpacing="-0.02em">
-                    {rupeeFormatter.format(loan.loan_amount)}
-                  </Text>
-
-                  {/* Key Metrics */}
-                  <Grid templateColumns="repeat(3, 1fr)" gap={3} mt={4} mb={4}>
-                    <Box>
-                      <Text fontSize="10px" color="gray.400" fontWeight="bold" textTransform="uppercase">EMI</Text>
-                      <Text fontSize="sm" fontWeight="bold" color="gray.700">
-                        {rupeeFormatter.format(emi)}
-                      </Text>
-                    </Box>
-                    <Box>
-                      <Text fontSize="10px" color="gray.400" fontWeight="bold" textTransform="uppercase">ROI</Text>
-                      <Text fontSize="sm" fontWeight="bold" color="gray.700">{loan.roi}% p.a.</Text>
-                    </Box>
-                    <Box>
-                      <Text fontSize="10px" color="gray.400" fontWeight="bold" textTransform="uppercase">Tenure</Text>
-                      <Text fontSize="sm" fontWeight="bold" color="gray.700">{loan.tenure}mo</Text>
-                    </Box>
-                  </Grid>
-
-                  {/* Progress Bar */}
-                  <Box mb={3}>
-                    <Flex justify="space-between" mb={1.5}>
-                      <Text fontSize="10px" color="gray.400" fontWeight="bold">PROGRESS</Text>
-                      <Text fontSize="10px" color="gray.500" fontWeight="bold">
-                        {elapsed}/{loan.tenure} months ({Math.round(progress)}%)
-                      </Text>
+                {/* Card Header */}
+                <Flex justify="space-between" align="flex-start" mb={4}>
+                  <HStack gap={3.5}>
+                    <Flex
+                      w="44px"
+                      h="44px"
+                      borderRadius="lg"
+                      bg={isDark ? "rgba(16, 185, 129, 0.14)" : "#e6f0ec"}
+                      align="center"
+                      justify="center"
+                      flexShrink={0}
+                    >
+                      <LoanIcon size={20} color={isDark ? "#34d399" : "#064e3b"} />
                     </Flex>
-                    <Box bg="gray.100" h="6px" borderRadius="full" overflow="hidden">
-                      <Box
-                        h="100%"
-                        borderRadius="full"
-                        bgGradient="to-r"
-                        gradientFrom={gradient.from}
-                        gradientTo={gradient.to}
-                        w={`${Math.min(progress, 100)}%`}
-                        transition="width 0.6s cubic-bezier(0.4, 0, 0.2, 1)"
-                      />
+                    <Box>
+                      <Text
+                        fontSize="md"
+                        fontWeight="bold"
+                        color={isDark ? "white" : "#111827"}
+                        lineHeight="1.25"
+                        letterSpacing="-0.01em"
+                      >
+                        {loan.loan_type} Loan
+                      </Text>
+                      <Text
+                        fontSize="xs"
+                        color={isDark ? "gray.400" : "gray.500"}
+                        mt={0.5}
+                      >
+                        {loan.loan_number} · {loan.interest_type}
+                      </Text>
                     </Box>
-                  </Box>
-
-                  {/* Card Footer Actions */}
+                  </HStack>
                   <Flex
-                    justify="space-between"
-                    align="center"
-                    pt={3}
-                    borderTop="1px solid"
-                    borderColor="gray.100"
+                    bg={statusColors.bg}
+                    color={statusColors.color}
+                    px={2.5}
+                    py={1}
+                    borderRadius="md"
+                    fontSize="10px"
+                    fontWeight="bold"
+                    letterSpacing="0.06em"
+                    textTransform="uppercase"
                   >
-                    <HStack gap={1}>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        color="gray.400"
-                        _hover={{ bg: "gray.100", color: "indigo.600" }}
-                        onClick={(e) => { e.stopPropagation(); onEditLoan(loan); }}
-                        p={1.5}
-                        h="28px"
-                        w="28px"
-                        borderRadius="md"
-                      >
-                        <Pencil size={13} />
-                      </Button>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        color="gray.400"
-                        _hover={{ bg: "red.50", color: "red.600" }}
-                        onClick={(e) => { e.stopPropagation(); onDeleteLoan(loan.id); }}
-                        p={1.5}
-                        h="28px"
-                        w="28px"
-                        borderRadius="md"
-                      >
-                        <Trash2 size={13} />
-                      </Button>
-                    </HStack>
+                    {loan.status}
+                  </Flex>
+                </Flex>
+
+                {/* Metrics Row with Hairline Dividers */}
+                <Grid
+                  templateColumns="repeat(3, 1fr)"
+                  borderTop="1px solid"
+                  borderBottom="1px solid"
+                  borderColor={dividerColor}
+                  py={3.5}
+                  mb={4}
+                >
+                  <Box pr={3} borderRight="1px solid" borderColor={dividerColor}>
+                    <Text fontSize="11px" color={isDark ? "gray.400" : "gray.500"} mb={1}>
+                      EMI
+                    </Text>
+                    <Text
+                      fontSize="md"
+                      fontWeight="bold"
+                      color={isDark ? "white" : "#111827"}
+                    >
+                      {rupeeFormatter.format(emi)}
+                    </Text>
+                  </Box>
+                  <Box px={3} borderRight="1px solid" borderColor={dividerColor}>
+                    <Text fontSize="11px" color={isDark ? "gray.400" : "gray.500"} mb={1}>
+                      ROI
+                    </Text>
+                    <Text
+                      fontSize="md"
+                      fontWeight="bold"
+                      color={isDark ? "#34d399" : "#065f46"}
+                    >
+                      {Number(currentRate).toFixed(2)}%
+                    </Text>
+                  </Box>
+                  <Box pl={3}>
+                    <Text fontSize="11px" color={isDark ? "gray.400" : "gray.500"} mb={1}>
+                      Tenure
+                    </Text>
+                    <Text
+                      fontSize="md"
+                      fontWeight="bold"
+                      color={isDark ? "white" : "#111827"}
+                    >
+                      {loan.tenure} mo
+                    </Text>
+                  </Box>
+                </Grid>
+
+                {/* Card Footer Actions */}
+                <Flex justify="space-between" align="center" gap={2}>
+                  <Button
+                    size="sm"
+                    bg="#064e3b"
+                    color="white"
+                    _hover={{ bg: "#04392b" }}
+                    gap={2}
+                    px={4}
+                    h="36px"
+                    borderRadius="lg"
+                    fontWeight="semibold"
+                    fontSize="xs"
+                    onClick={(e) => { e.stopPropagation(); onViewDetail(loan); }}
+                  >
+                    View Detail <ArrowRight size={14} />
+                  </Button>
+
+                  <HStack gap={1.5}>
                     <Button
                       size="xs"
-                      variant="ghost"
-                      color="indigo.600"
-                      _hover={{ bg: "indigo.50" }}
-                      gap={1}
-                      px={3}
-                      h="28px"
-                      borderRadius="md"
-                      fontWeight="bold"
-                      fontSize="xs"
-                      onClick={(e) => { e.stopPropagation(); onViewDetail(loan); }}
+                      variant="outline"
+                      bg={isDark ? "#1a2033" : "white"}
+                      borderColor={isDark ? "whiteAlpha.200" : "#e5e7eb"}
+                      color={isDark ? "gray.300" : "gray.600"}
+                      _hover={{ borderColor: "#064e3b", color: isDark ? "#34d399" : "#064e3b" }}
+                      onClick={(e) => { e.stopPropagation(); onOpenEmiMovements(loan); }}
+                      p={0}
+                      h="36px"
+                      w="36px"
+                      borderRadius="lg"
+                      title="EMI Update"
                     >
-                      <Eye size={13} /> View Detail
-                      <ChevronRight size={12} />
+                      <Banknote size={15} />
                     </Button>
-                  </Flex>
-                </Box>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      bg={isDark ? "#1a2033" : "white"}
+                      borderColor={isDark ? "whiteAlpha.200" : "#e5e7eb"}
+                      color={isDark ? "gray.300" : "gray.600"}
+                      _hover={{ borderColor: "#064e3b", color: isDark ? "#34d399" : "#064e3b" }}
+                      onClick={(e) => { e.stopPropagation(); onOpenRateMovements(loan); }}
+                      p={0}
+                      h="36px"
+                      w="36px"
+                      borderRadius="lg"
+                      title="Interest Rate Movements"
+                    >
+                      <Percent size={15} />
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      bg={isDark ? "#1a2033" : "white"}
+                      borderColor={isDark ? "whiteAlpha.200" : "#e5e7eb"}
+                      color={isDark ? "gray.300" : "gray.600"}
+                      _hover={{ borderColor: "#064e3b", color: isDark ? "#34d399" : "#064e3b" }}
+                      onClick={(e) => { e.stopPropagation(); onEditLoan(loan); }}
+                      p={0}
+                      h="36px"
+                      w="36px"
+                      borderRadius="lg"
+                      title="Edit Loan"
+                    >
+                      <Pencil size={15} />
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      bg={isDark ? "#1a2033" : "white"}
+                      borderColor={isDark ? "whiteAlpha.200" : "#e5e7eb"}
+                      color={isDark ? "gray.300" : "gray.600"}
+                      _hover={{ borderColor: "red.400", color: isDark ? "#f87171" : "red.600", bg: isDark ? "rgba(239, 68, 68, 0.12)" : "red.50" }}
+                      onClick={(e) => { e.stopPropagation(); onDeleteLoan(loan.id); }}
+                      p={0}
+                      h="36px"
+                      w="36px"
+                      borderRadius="lg"
+                      title="Delete Loan"
+                    >
+                      <Trash2 size={15} />
+                    </Button>
+                  </HStack>
+                </Flex>
               </Box>
             );
           })}
